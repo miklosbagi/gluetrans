@@ -38,7 +38,7 @@ TIMEOUT=30
 assert_keyword "Debug mode is enabled" "debug: DEBUG=1, keeping sensitive environment variables visible"
 
 # Active Gluetun is detected (proves script still works in debug mode)
-TIMEOUT=120
+TIMEOUT=300
 assert_keyword "Active gluetun is detected" "gluetun is active, country details"
 
 # Port change is detected (proves functionality still works)

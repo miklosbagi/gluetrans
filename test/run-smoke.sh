@@ -58,8 +58,8 @@ assert_keyword "Security: sensitive vars removed" "security: sensitive environme
 TIMEOUT=30
 assert_keyword "Security: unset verification" "security: verified - sensitive vars are not accessible in main process environment"
 
-# Active Gluetun is detected
-TIMEOUT=120
+# Active Gluetun is detected (a slow or dead PIA server can take a few retries)
+TIMEOUT=300
 assert_keyword "Active gluetun is detected" "gluetun is active, country details"
 hash_count=0
 HASH_PATTERN="country details: [[:alpha:]]+/[[:alpha:]]+,"
@@ -98,24 +98,41 @@ assert_keyword "Country jump timer is running" "country jump timer: [0-9]+ minut
 TIMEOUT=120
 assert_keyword "Asking gluetun to disconnect" "asking gluetun to disconnect from .*,$"
 
-# Wait for reconnection and get new country details (optional test)
+# gluetrans must start the VPN again after stopping it: from gluetun v3.39 on, a VPN stopped
+# through the control server stays stopped (gluetun v3.38 may restart it by itself, hence "already ...")
+TIMEOUT=60
+assert_keyword "Asking gluetun to reconnect" "gluetun start request: (running|starting|already running|already starting)$"
+
+# gluetun must come back: a second "gluetun is active" line after the disconnect.
+# Matching the pattern alone is not enough, the first connection already logged it.
+TIMEOUT=300 # reconnecting can take a while
+end_time=$((SECONDS+TIMEOUT))
+active_count=0
+while [ $SECONDS -lt $end_time ]; do
+    docker_logs=$(docker compose -f "$COMPOSE_FILE" logs "$SERVICE_NAME" 2>&1 | tac)
+    active_count=$(echo "$docker_logs" | grep -c "gluetun is active, country details")
+    [ "$active_count" -ge 2 ] && break
+    sleep 1
+done
+if [ "$active_count" -ge 2 ]; then
+    echo "  👍🏻 [Gluetun reconnects after the disconnect] passed: gluetun is active again."
+else
+    echo "  😵 [Gluetun reconnects after the disconnect] failed: gluetun was not active again within $TIMEOUT seconds."
+    exit 1
+fi
+
+# Compare country details before and after the jump (non-critical: the same country may be picked again)
 if [ -n "$hash1" ]; then
-    TIMEOUT=240 # we may randomly jump to the same country again, so leave this a bit longer
     HASH_PATTERN="country details: [[:alpha:]]+/[[:alpha:]]+,"
-    # Wait for gluetun to reconnect and show country details again
-    if check_docker_logs "Wait for reconnection" "gluetun is active, country details"; then
-        if get_hash "$docker_logs"; then
-            # Country comparison is non-critical - gluetun may randomly pick the same country
-            if [ "$hash1" = "$hash2" ]; then
-                echo "  ⚠️  [Country Jump] warning: gluetun reconnected to the same country (random selection)"
-            else
-                echo "  👍🏻 [Country Jump] passed: country hashes are different."
-            fi
+    # docker_logs is newest first, so this picks up the details of the reconnection
+    if get_hash "$docker_logs"; then
+        if [ "$hash1" = "$hash2" ]; then
+            echo "  ⚠️  [Country Jump] warning: gluetun reconnected to the same country (random selection)"
         else
-            echo "  ⚠️  [Country Jump] skipped: country details not available after reconnection"
+            echo "  👍🏻 [Country Jump] passed: country hashes are different."
         fi
     else
-        echo "  ⚠️  [Country Jump] skipped: gluetun did not reconnect within timeout (non-critical)"
+        echo "  ⚠️  [Country Jump] skipped: country details not available after reconnection"
     fi
 else
     echo "  ⚠️  [Country Jump] skipped: initial country details were not available"

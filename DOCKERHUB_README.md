@@ -7,14 +7,23 @@ Please see the [github page](https://github.com/miklosbagi/gluetrans) for detail
 - Private Internet Access
 - ProtonVPN
 
-**Supported Gluetun Versions:** v3.35 through v3.41.0+ (and minor versions)  
+**Supported Gluetun Versions:** v3.35 through v3.41.3 (and minor versions)  
 AMD64 and ARM64 platforms are supported.
 
 ## Tags
 
-* **`latest`**: Latest stable release (currently v0.3.8)
-* **`vX.Y.Z`**: Specific version tags for pinning (e.g., v0.3.8, v0.3.7, v0.3.6). See [Releases](https://github.com/miklosbagi/gluetrans/releases) for details.
+* **`latest`**: Latest stable release (currently v0.3.10)
+* **`vX.Y.Z`**: Specific version tags for pinning (e.g., v0.3.10, v0.3.8, v0.3.7). See [Releases](https://github.com/miklosbagi/gluetrans/releases) for details.
 * **`dev`**: Development builds from active branches - expect issues, use for testing only
+
+## PIA changes (December 2026)
+
+> **PIA changed its OpenVPN servers in December 2026.** It retired UDP ports 1197/1198 and now only accepts AES-256-GCM (see [gluetun#3571](https://github.com/qdm12/gluetun/issues/3571)). Older gluetun releases (v3.41.2 and earlier) still default to the old port and cipher, which shows up as `TLS handshake failed` or `AUTH_FAILED,Data channel cipher negotiation failed (no shared cipher)` in gluetun's log, and gluetrans waits forever for a port. The server list bundled in each gluetun image is also out of date. Fix:
+> 1. Use gluetun **v3.41.3** or newer if you can.
+> 2. Set the port and cipher on gluetun (the CI tests use these on every gluetun version from v3.38):
+>    - `OPENVPN_ENDPOINT_PORT: "8080"` (gluetun v3.38 only knows the older name, `VPN_ENDPOINT_PORT`)
+>    - `OPENVPN_CIPHERS: "aes-256-gcm"`
+> 3. Refresh gluetun's server list once (with `/gluetun` mounted): `docker run --rm -v ./data/gluetun:/gluetun qmcgaw/gluetun:v3.41.3 update -enduser -minratio 0.1 -providers "private internet access"`
 
 ## Security Note (v0.3.7+)
 
@@ -58,7 +67,7 @@ miklosbagi/gluetrans:latest
 ```yaml
 services:
   gluetun:
-    image: qmcgaw/gluetun:v3.41.0
+    image: qmcgaw/gluetun:v3.41.3
     cap_add:
       - NET_ADMIN
     ports:
@@ -71,6 +80,9 @@ services:
       SERVER_REGIONS: "Switzerland,DE Berlin,FI Helsinki,France"
       VPN_PORT_FORWARDING: on
       VPN_PORT_FORWARDING_PROVIDER: "private internet access"
+      # PIA since December 2026: UDP 8080 and AES-256-GCM (see above)
+      OPENVPN_ENDPOINT_PORT: "8080"
+      OPENVPN_CIPHERS: "aes-256-gcm"
       HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE: '{"auth":"apikey","apikey":"secret-apikey-for-gluetrans"}'
     volumes:
       - ./data/gluetun:/gluetun
@@ -192,13 +204,19 @@ Ideal output shows:
 
 ## Version Info
 
-**Current Release:** v0.3.8
+**Current Release:** v0.3.10
+- 🔁 **Fix**: picking a new server (or `FORCED_COUNTRY_JUMP`) no longer leaves the VPN down on gluetun v3.39+: gluetrans now starts it again and waits for it to come back
+- 🔑 Clearer log when gluetun's control server refuses a route (401/403), naming the route to allow
+- ✅ Tested against gluetun v3.38, v3.39, v3.40.0, v3.41.0, v3.41.3 and latest
+- 📝 PIA's December 2026 server changes documented (port 8080, AES-256-GCM)
+
+**v0.3.8:**
 - 🔒 **Security update**: Upgraded Alpine Linux 3.21.3 → 3.23.3 (addresses CVEs)
 - 🔐 Updated curl 8.12.1 → 8.17.0 (security fixes)
 - 🐚 Updated bash 5.2.37 → 5.3.3
 - ✅ All tests passing, zero breaking changes
 
-**Previous Release:** v0.3.7
+**v0.3.7:**
 - Security enhancement: Automatic credential removal from container environment
 - Optional DEBUG mode for troubleshooting
 - Comprehensive security testing
