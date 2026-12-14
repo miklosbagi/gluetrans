@@ -58,8 +58,8 @@ assert_keyword "Security: sensitive vars removed" "security: sensitive environme
 TIMEOUT=30
 assert_keyword "Security: unset verification" "security: verified - sensitive vars are not accessible in main process environment"
 
-# Active Gluetun is detected
-TIMEOUT=120
+# Active Gluetun is detected (a slow or dead PIA server can take a few retries)
+TIMEOUT=300
 assert_keyword "Active gluetun is detected" "gluetun is active, country details"
 hash_count=0
 HASH_PATTERN="country details: [[:alpha:]]+/[[:alpha:]]+,"
@@ -105,7 +105,7 @@ assert_keyword "Asking gluetun to reconnect" "gluetun start request: (running|st
 
 # gluetun must come back: a second "gluetun is active" line after the disconnect.
 # Matching the pattern alone is not enough, the first connection already logged it.
-TIMEOUT=240 # reconnecting can take a while
+TIMEOUT=300 # reconnecting can take a while
 end_time=$((SECONDS+TIMEOUT))
 active_count=0
 while [ $SECONDS -lt $end_time ]; do
