@@ -14,6 +14,9 @@ services:
       SERVER_REGIONS: ${TEST_VPN_REGIONS}
       VPN_PORT_FORWARDING: "on"
       VPN_PORT_FORWARDING_PROVIDER: "private internet access"
+      # PIA retired OpenVPN UDP 1197/1198 (Dec 2026); it now offers 8080, 853, 123, 53. gluetun before
+      # the fix for passteque/gluetun#3571 still dials 1197 by default.
+      VPN_ENDPOINT_PORT: "8080"
       # v3.38–v3.40 restart the VPN if it is not healthy within 6s (+5s per retry); slow PIA handshakes
       # never finish in that window, so the tunnel never comes up (v3.41 replaced this health logic).
       HEALTH_VPN_DURATION_INITIAL: "90s"
