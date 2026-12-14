@@ -39,7 +39,9 @@ Coverage:
 1. Transmission reports port is open.
 1. Country jump timer is running.
 1. Asking gluetun to disconnect.
-1. Country Jump.
+1. Asking gluetun to reconnect (gluetun v3.39+ leaves a stopped VPN stopped).
+1. Gluetun is active again after the disconnect.
+1. Country Jump (non-critical: the same country may be picked again).
 
 Handled by [run-smoke.sh](./run-smoke.sh).
 

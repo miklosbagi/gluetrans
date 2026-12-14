@@ -72,6 +72,13 @@ jobs:
     - name: Test against Gluetun v3.41.0
       run: make GLUETUN_VERSION=v3.41.0 pr-test
 
+  pr-check-against-3-41-3:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v3
+    - name: Test against Gluetun v3.41.3
+      run: make GLUETUN_VERSION=v3.41.3 pr-test
+
   pr-check-against-latest:
     runs-on: ubuntu-24.04
     steps:

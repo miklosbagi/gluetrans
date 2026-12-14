@@ -2,7 +2,7 @@ SHELL := /bin/bash
 DOCKER_REPO := miklosbagi/gluetrans
 GHCR_REPO := ghcr.io/miklosbagi/gluetranspia
 DOCKER_BUILD_CMD := docker buildx build --platform linux/amd64,linux/arm64
-GLUETUN_VERSION := v3.41.0
+GLUETUN_VERSION := v3.41.3
 # Gluetun v3.41.0+ supports HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE; older CI matrix tags still use config.toml (issue #92).
 LEGACY_GLUETUN_CONTROL_AUTH := $(shell echo '$(GLUETUN_VERSION)' | grep -qE '^v3\.(38|39|40\.0)$$' && echo legacy || echo modern)
 ifeq ($(LEGACY_GLUETUN_CONTROL_AUTH),legacy)
