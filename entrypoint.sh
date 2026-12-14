@@ -114,24 +114,42 @@ get_transmission_port() {
     fi
 }
 
+# call the gluetun control server: the v3.41.0+ route first, then the older route.
+# usage: gluetun_api METHOD NEW_PATH OLD_PATH [JSON_BODY]
+# Prints the body of the first 2xx answer and returns 0; returns 1 if neither route answers 2xx.
+# Status codes are checked rather than the body: v3.41+ answers the old routes with a
+# "301 Moved Permanently" HTML page, which curl does not follow.
+gluetun_api() {
+    local method=$1 new_path=$2 old_path=$3 body=${4:-} path response code refused=""
+    for path in "$new_path" "$old_path"; do
+        local args=(-s -m "$CURL_API_TIMEOUT" -w '\n%{http_code}' -X "$method" -H "X-API-Key: $_gluetun_api_key")
+        if [ -n "$body" ]; then
+            args+=(-H "Content-Type: application/json" -d "$body")
+        fi
+        response=$(curl "${args[@]}" "$GLUETUN_CONTROL_ENDPOINT$path") || response=$'\n000'
+        code=${response##*$'\n'}
+        response=${response%$'\n'*}
+        case "$code" in
+            2??) echo "$response"; return 0 ;;
+            401|403) refused="$refused \"$method $path\"" ;;
+        esac
+    done
+    if [ -n "$refused" ]; then
+        log "gluetun control server refused$refused (401/403): allow \"$method $new_path\" for gluetrans in gluetun's control server auth (config.toml role or HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE)."
+    fi
+    return 1
+}
+
 # get peer port from vpn via gluetun control server
 get_gluetun_port() {
-    # Try new API endpoint first (v3.41.0+)
-    gluetun_response=$(curl -s -m "$CURL_API_TIMEOUT" -H "X-API-Key: $_gluetun_api_key" "$GLUETUN_CONTROL_ENDPOINT/v1/portforward")
-
-    # Check if new endpoint failed - fallback to old API for backward compatibility
-    # Conditions: contains "not found", "Unauthorized", or doesn't have valid .port field
-    if echo "$gluetun_response" | grep -iq "not found\|unauthorized" || ! echo "$gluetun_response" | jq -e '.port' >/dev/null 2>&1; then
-        # Fallback to old API endpoint (v3.40.0 and older)
-        gluetun_response=$(curl -s -m "$CURL_API_TIMEOUT" -H "X-API-Key: $_gluetun_api_key" "$GLUETUN_CONTROL_ENDPOINT/v1/openvpn/portforwarded")
-    fi
-    
-    if [ "$gluetun_response" == "" ] || [ "$gluetun_response" == '{"port":0}' ]; then
-        log "gluetun returned $gluetun_response, retrying ($gluetun_port_fail_count / $GLUETUN_PICK_NEW_SERVER_AFTER)..."
+    local port
+    gluetun_response=$(gluetun_api GET /v1/portforward /v1/openvpn/portforwarded)
+    port=$(echo "$gluetun_response" | jq -r '.port // empty' 2>/dev/null)
+    if ! [[ "$port" =~ ^[0-9]+$ ]] || [ "$port" -eq 0 ]; then
+        log "gluetun returned '$gluetun_response', retrying ($gluetun_port_fail_count / $GLUETUN_PICK_NEW_SERVER_AFTER)..."
         return 1
-    else
-        echo "$gluetun_response" | jq -r '.port'
     fi
+    echo "$port"
 }
 
 # get transmission peer port from rpc endpoint
@@ -148,23 +166,24 @@ check_transmission_port_open() {
 # pick a new gluetun server
 pick_new_gluetun_server() {
     log "asking gluetun to disconnect from $country_details", "s#$country_details#* OMITTED *#"
-    
-    # Try new API endpoint first (v3.41.0+)
-    gluetun_server_response=$(curl -s -m "$CURL_API_TIMEOUT" -H "X-API-Key: $_gluetun_api_key" -X PUT -d '{"status":"stopped"}' "$GLUETUN_CONTROL_ENDPOINT/v1/vpn/status") || log "error instructing gluetun to pick new server ($gluetun_server_response)."
 
-    # Check if new endpoint failed - fallback to old API for backward compatibility
-    if echo "$gluetun_server_response" | grep -iq "not found\|unauthorized" || ! echo "$gluetun_server_response" | grep -qE '\{"outcome":"(stopping|stopped)"\}'; then
-        # Fallback to old API endpoint (v3.40.0 and older)
-        gluetun_server_response=$(curl -s -m "$CURL_API_TIMEOUT" -H "X-API-Key: $_gluetun_api_key" -X PUT -d '{"status":"stopped"}' "$GLUETUN_CONTROL_ENDPOINT/v1/openvpn/status") || log "error instructing gluetun to pick new server ($gluetun_server_response)."
-        
-        if ! echo "$gluetun_server_response" | grep -qE '\{"outcome":"(stopping|stopped)"\}'; then
-            log "bleh, gluetun server response is weird, expected one of {\"outcome\":\"stopping\"} or {\"outcome\":\"stopped\"}, got $gluetun_server_response"
-            return 1
-        fi
+    # gluetun answers {"outcome":"stopped"}, or "already <status>" when the VPN was not running
+    gluetun_server_response=$(gluetun_api PUT /v1/vpn/status /v1/openvpn/status '{"status":"stopped"}')
+    log "gluetun stop request: $(echo "$gluetun_server_response" | jq -r '.outcome // empty' 2>/dev/null || true)"
+
+    # Start the VPN again explicitly: a stopped VPN stays stopped (seen with gluetun v3.41.1), and the
+    # health endpoint keeps answering 200 meanwhile, so waiting for health alone never brings it back.
+    sleep "$STANDARD_WAIT_TIME"
+    gluetun_server_response=$(gluetun_api PUT /v1/vpn/status /v1/openvpn/status '{"status":"running"}')
+    outcome=$(echo "$gluetun_server_response" | jq -r '.outcome // empty' 2>/dev/null || true)
+    if [ -z "$outcome" ]; then
+        log "error: gluetun did not answer the start request ('$gluetun_server_response'), the VPN may stay stopped."
+    else
+        log "gluetun start request: $outcome"
     fi
-    
+
     # this is fixed as ~ around this time it takes for gluetun to reconnect, this avoids some nag in logs
-    sleep 15 
+    sleep 15
     # just in case this takes longer than expected
     wait_for_gluetun
 }
