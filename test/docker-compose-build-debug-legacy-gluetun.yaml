@@ -15,6 +15,7 @@ services:
       VPN_PORT_FORWARDING: "on"
       VPN_PORT_FORWARDING_PROVIDER: "private internet access"
     volumes:
+      - gluetun-data:/gluetun  # servers.json refreshed by `make test-env-start` (bundled lists go stale)
       - ./gluetun-config/config.toml:/gluetun/auth/config.toml
     restart: unless-stopped
     devices:
@@ -49,3 +50,6 @@ services:
     network_mode: "service:gluetun"
     depends_on:
       - gluetun
+
+volumes:
+  gluetun-data:

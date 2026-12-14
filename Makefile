@@ -17,6 +17,10 @@ DOCKER_COMPOSE_CMD := docker compose -f $(GLUETRANS_COMPOSE_FILE)
 DOCKER_COMPOSE_DEBUG_CMD := docker compose -f $(GLUETRANS_COMPOSE_DEBUG_FILE)
 endif
 
+# Gluetun images bundle a PIA server list from their release date; most of those IPs no longer exist, so
+# refresh /gluetun/servers.json (gluetun-data volume) before the stack starts. -minratio: PIA lists far fewer
+# servers today than older bundled lists, which gluetun otherwise rejects as an incomplete update.
+GLUETUN_UPDATE_ARGS := update -enduser -minratio 0.1 -providers "private internet access"
 TRANSMISSION_VERSION := 4.0.6
 SANITIZE_LOGS := 0
 # Optional: FIX=89 make release-dev → tags dev-89 (Docker Hub + GHCR) for testing multiple dev builds
@@ -72,6 +76,7 @@ test-env-start: test-env-stop
 		echo "Using bind-mounted config.toml for Gluetun $(GLUETUN_VERSION) (pre–v3.41.0 control auth)"; \
 		cp test/gluetun-config/config-old.toml test/gluetun-config/config.toml; \
 	fi
+	$(DOCKER_COMPOSE_CMD) run --rm --no-deps gluetun $(GLUETUN_UPDATE_ARGS)
 	SANITIZE_LOGS=0 && $(DOCKER_COMPOSE_CMD) up --no-deps --build --force-recreate --remove-orphans --detach
 
 test-env-stop:
@@ -82,6 +87,7 @@ test-debug-env-start: test-debug-env-stop
 		echo "Using bind-mounted config.toml for Gluetun $(GLUETUN_VERSION) (pre–v3.41.0 control auth)"; \
 		cp test/gluetun-config/config-old.toml test/gluetun-config/config.toml; \
 	fi
+	$(DOCKER_COMPOSE_DEBUG_CMD) run --rm --no-deps gluetun $(GLUETUN_UPDATE_ARGS)
 	SANITIZE_LOGS=0 && $(DOCKER_COMPOSE_DEBUG_CMD) up --no-deps --build --force-recreate --remove-orphans --detach
 
 test-debug-env-stop:

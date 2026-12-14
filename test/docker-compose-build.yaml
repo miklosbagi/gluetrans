@@ -15,6 +15,8 @@ services:
       VPN_PORT_FORWARDING_PROVIDER: "private internet access"
       # Gluetun v3.41.0+: API key auth without config.toml (see gluetun-wiki control server)
       HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE: '{"auth":"apikey","apikey":"secret-apikey-for-gluetrans"}'
+    volumes:
+      - gluetun-data:/gluetun  # servers.json refreshed by `make test-env-start` (bundled lists go stale)
     restart: unless-stopped
     devices:
       - /dev/net/tun:/dev/net/tun
@@ -47,3 +49,6 @@ services:
     network_mode: "service:gluetun"
     depends_on:
       - gluetun
+
+volumes:
+  gluetun-data:
