@@ -8,7 +8,7 @@ Supported providers:
 - Private Internet Access
 - ProtonVPN
 
-Supported gluetun versions: v3.35 through v3.41.0 (and minor versions), see tests passing/failing above for latest.
+Supported gluetun versions: v3.35 through v3.41.3 (and minor versions), see tests passing/failing above for latest.
 (please note that there's no CI test for v3.35 as that version did not support protonvpn peer port back that time, but was tested and working with PIA).
 
 > [!NOTE]
@@ -25,10 +25,18 @@ Supported gluetun versions: v3.35 through v3.41.0 (and minor versions), see test
 > 2. Set `GLUETUN_CONTROL_API_KEY` on gluetrans to the **same** key.
 > 3. **Gluetun v3.38–v3.40.0:** use a bind-mounted `config.toml` instead (that env var exists only from v3.41.0); see [Docker-compose examples](#docker-compose-examples) and [optional `config.toml`](#gluetun-configtoml-optional).
 
+> [!IMPORTANT]
+> **PIA changed its OpenVPN servers in December 2026.** It retired UDP ports 1197/1198 and now only accepts AES-256-GCM (see [gluetun#3571](https://github.com/qdm12/gluetun/issues/3571)). Older gluetun releases (v3.41.2 and earlier) still default to the old port and cipher, which shows up as `TLS handshake failed` or `AUTH_FAILED,Data channel cipher negotiation failed (no shared cipher)` in gluetun's log, and gluetrans waits forever for a port. The server list bundled in each gluetun image is also out of date. Fix:
+> 1. Use gluetun **v3.41.3** or newer if you can.
+> 2. Set the port and cipher on gluetun (the CI tests use these on every gluetun version from v3.38):
+>    - `OPENVPN_ENDPOINT_PORT: "8080"` (gluetun v3.38 only knows the older name, `VPN_ENDPOINT_PORT`)
+>    - `OPENVPN_CIPHERS: "aes-256-gcm"`
+> 3. Refresh gluetun's server list once (with `/gluetun` mounted): `docker run --rm -v ./data/gluetun:/gluetun qmcgaw/gluetun:v3.41.3 update -enduser -minratio 0.1 -providers "private internet access"`
+
 ## What does it do?
 1. Waits for gluetun to report healthy
 1. Checks gluetun's VPN Peer Port (via control server), and keep trying until it gets a valid port
-   1. If port can't be retrieved in x tries, it insrtucts gluetun to pick a new server.
+   1. If port can't be retrieved in x tries, it instructs gluetun to pick a new server: it stops the VPN, starts it again and waits for it to come back (from v0.3.10, see below).
 1. Checks Transmission's current Peer Port
    1. If transmission port can't be retrieved in x tries, it instructs gluetun to pick a new server.
 1. If there is a difference between the two ports, it instructs Transmission to update its Peer Port.
@@ -105,7 +113,7 @@ Also, please note that we test against versions, not :latest, as that's like a w
 ```
 services:
   gluetun:
-    image: qmcgaw/gluetun:v3.41.0
+    image: qmcgaw/gluetun:v3.41.3
     volumes:
       - ./data/gluetun:/gluetun
     cap_add:
@@ -120,6 +128,9 @@ services:
       SERVER_REGIONS: "FI Helsinki,France,Norway,SE Stockholm,Serbia"
       VPN_PORT_FORWARDING: on
       VPN_PORT_FORWARDING_PROVIDER: "private internet access"
+      # PIA only offers UDP 8080/853/123/53 and AES-256-GCM since December 2026 (see note at the top)
+      OPENVPN_ENDPOINT_PORT: "8080"
+      OPENVPN_CIPHERS: "aes-256-gcm"
       # Control server API key (Gluetun v3.41.0+); same key as GLUETUN_CONTROL_API_KEY on gluetrans
       HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE: '{"auth":"apikey","apikey":"secret-apikey-for-gluetrans"}'
     restart: unless-stopped
@@ -166,7 +177,7 @@ Also, please note that we test against versions, not :latest, as that's like a w
 ```
 services:
   gluetun:
-    image: qmcgaw/gluetun:v3.41.0
+    image: qmcgaw/gluetun:v3.41.3
     volumes:
       - ./data/gluetun:/gluetun
     cap_add:
@@ -274,5 +285,7 @@ Please note that this data is sanitized.
 
 ## Known issues
 - Transmission w/o RPC auth is not supported
+- `waiting for gluetun to establish connection...` forever: check two things. `GLUETUN_HEALTH_ENDPOINT` must be gluetun's own health server, normally `http://localhost:9999` when gluetrans shares gluetun's network (not an IP like `8.8.8.8`). And gluetun itself must be connected: look for `Initialization Sequence Completed` in gluetun's log. With PIA, see the December 2026 note at the top.
+- Gluetrans before v0.3.10 stopped the VPN when picking a new server (or on `FORCED_COUNTRY_JUMP`) and relied on gluetun to start it again. From gluetun v3.39, a VPN stopped through the control server stays stopped, so the tunnel went down for good. v0.3.10 starts it again explicitly and logs `gluetun start request: running`. Upgrade, or set `FORCED_COUNTRY_JUMP: 0` until you can.
 - If you see that the third server you'd expect is still not returning a valid peer port, please check the logs of gluetun, as it might be that the server is not healthy, or the port is not open. If it keeps returning 0 as port, please stop and start it again, there is a known bug
 - You probably want to avoid running this against gluetun:latest in case you see one of the build checks marked as failing. Fixing to a specific known to work version is rarely a bad idea.
